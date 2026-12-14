@@ -108,3 +108,6 @@ jobs:
         # script). If a PR breaks the build, it fails here rather than
         # after the merge event.
         run: npm run build
+
+      - name: Permit PDF save tests (task_188)
+        run: npx tsx tests/permit-save/runner.mts

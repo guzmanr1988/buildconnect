@@ -42,6 +42,7 @@ import {
   type LinkedPermitEntity,
 } from '@/stores/vendor-permits-store'
 import { matchesSearch } from '@/lib/search-match'
+import { pdfFile, saveNow, saveRoute, saveEnv } from '@/lib/save-pdf'
 
 // ─── Animation ───────────────────────────────────────────────────────────────
 
@@ -160,24 +161,95 @@ interface SignTarget {
   downloadName: string
 }
 
+/* task_188: our own PDF viewer (fallback when the phone cannot share the file). Always a visible Close back to the app; Save tries the
+   share sheet again with a fresh tap (or downloads on a desktop). Never window.open. */
+export function PdfViewer({ file, onClose, onSave }: { file: File | null; onClose: () => void; onSave: (f: File) => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!file) { setUrl(null); return }
+    const u = URL.createObjectURL(file); setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [file])
+  if (!file || !url) return null
+  const canSave = saveRoute(saveEnv(file)) !== 'viewer'
+  return (
+    <div className="fixed inset-0 z-[100] flex flex-col bg-background" role="dialog" aria-modal="true" aria-label={file.name} data-test="pdf-viewer"
+      style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+        <Button variant="outline" size="sm" onClick={onClose} data-test="pdf-viewer-close">Close</Button>
+        <span className="truncate text-sm font-medium">{file.name}</span>
+        {canSave
+          ? <Button size="sm" className="gap-1.5" onClick={() => onSave(file)} data-test="pdf-viewer-save"><Download className="h-3.5 w-3.5" />Save</Button>
+          : <span className="text-[11px] text-muted-foreground" data-test="pdf-viewer-hint">Use the share button to save</span>}
+      </div>
+      <iframe src={url} title={file.name} className="w-full flex-1 border-0" data-test="pdf-viewer-frame" />
+    </div>
+  )
+}
+
+/* fetch a stored PDF once per path, ready BEFORE any button that saves it can be tapped */
+function usePdfBytes(path: string | null) {
+  const [bytes, setBytes] = useState<ArrayBuffer | null>(null)
+  useEffect(() => {
+    setBytes(null)
+    if (!path) return
+    let live = true
+    fetch(path).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => { if (live) setBytes(b) }).catch(() => { if (live) setBytes(null) })
+    return () => { live = false }
+  }, [path])
+  return bytes
+}
+
 function SignatureCaptureDialog({
   open,
   onClose,
   target,
+  blank,
+  onSave,
 }: {
   open: boolean
   onClose: () => void
   target: SignTarget | null
+  blank: File | null
+  onSave: (f: File, okText: string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const padRef = useRef<SignaturePad | null>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
   const [processing, setProcessing] = useState(false)
+  const [signed, setSigned] = useState<File | null>(null)
+  const [failed, setFailed] = useState(false)
+  const src = usePdfBytes(open && target ? target.pdfPath : null)
+  const srcRef = useRef<ArrayBuffer | null>(null)
+  srcRef.current = src
+
+  /* task_188: the signed PDF is built after every stroke (not after the tap), so Download Signed Form hands over a ready file */
+  const build = useCallback(async () => {
+    const pad = padRef.current, bytes = srcRef.current
+    if (!target || !pad || pad.isEmpty() || !bytes) { setSigned(null); return }
+    setProcessing(true); setFailed(false)
+    try {
+      const sigDataUrl = pad.toDataURL('image/png')
+      const pdfDoc = await PDFDocument.load(bytes.slice(0))
+      const sigBytes = await fetch(sigDataUrl).then((r) => r.arrayBuffer())
+      const sigImage = await pdfDoc.embedPng(sigBytes)
+      const page = pdfDoc.getPages()[0]
+      const { width } = page.getSize()
+      const dims = sigImage.scale(0.45)
+      page.drawImage(sigImage, { x: width - dims.width - 50, y: 90, width: dims.width, height: dims.height })
+      setSigned(pdfFile(await pdfDoc.save(), target.downloadName))
+    } catch {
+      setSigned(null); setFailed(true)
+    } finally {
+      setProcessing(false)
+    }
+  }, [target])
 
   useEffect(() => {
     if (!open) {
       padRef.current?.off()
       padRef.current = null
+      setSigned(null); setFailed(false)
       return
     }
     const timer = setTimeout(() => {
@@ -195,49 +267,23 @@ function SignatureCaptureDialog({
         minWidth: 1,
         maxWidth: 3,
       })
+      padRef.current.addEventListener('endStroke', () => { void build() })
     }, 120)
     return () => clearTimeout(timer)
-  }, [open])
+  }, [open, build])
 
-  const handleDownloadSigned = async () => {
+  /* the source PDF may land after the first stroke: build then */
+  useEffect(() => { if (src && padRef.current && !padRef.current.isEmpty()) void build() }, [src, build])
+
+  const handleDownloadSigned = () => {
     if (!target) return
     if (!padRef.current || padRef.current.isEmpty()) {
       toast.error('Draw your signature first.')
       return
     }
-    setProcessing(true)
-    try {
-      const sigDataUrl = padRef.current.toDataURL('image/png')
-      const res = await fetch(target.pdfPath)
-      if (!res.ok) {
-        toast('PDF not loaded yet — opening the official portal.', { duration: 5000 })
-        window.open(target.portalUrl, '_blank')
-        return
-      }
-      const pdfBytes = await res.arrayBuffer()
-      const pdfDoc = await PDFDocument.load(pdfBytes)
-      const sigBytes = await fetch(sigDataUrl).then((r) => r.arrayBuffer())
-      const sigImage = await pdfDoc.embedPng(sigBytes)
-      const page = pdfDoc.getPages()[0]
-      const { width } = page.getSize()
-      const dims = sigImage.scale(0.45)
-      page.drawImage(sigImage, { x: width - dims.width - 50, y: 90, width: dims.width, height: dims.height })
-      const signed = await pdfDoc.save()
-      const blob = new Blob([signed as unknown as BlobPart], { type: 'application/pdf' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = target.downloadName
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      toast.success('Signed form downloaded.')
-    } catch {
-      toast.error('Could not process PDF. Try downloading from the portal.')
-    } finally {
-      setProcessing(false)
-    }
+    if (failed) { toast.error('Could not process PDF. Try downloading from the portal.'); return }
+    if (!signed) return // still building; the button says so
+    onSave(signed, 'Signed form saved.')
   }
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -265,7 +311,7 @@ function SignatureCaptureDialog({
             <div className="flex items-center justify-between">
               <Label>Signature</Label>
               <button
-                onClick={() => padRef.current?.clear()}
+                onClick={() => { padRef.current?.clear(); setSigned(null); setFailed(false) }}
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -284,13 +330,13 @@ function SignatureCaptureDialog({
 
           {/* Quick actions */}
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" size="sm" className="gap-1.5 text-xs w-full" onClick={() => window.open(target.pdfPath, '_blank')}>
+            <Button variant="outline" size="sm" className="gap-1.5 text-xs w-full" disabled={!blank} onClick={() => blank && onSave(blank, 'Blank form saved.')} data-test="permit-sign-blank">
               <Download className="h-3.5 w-3.5" />
-              Download Blank
+              {blank ? 'Download Blank' : 'Loading…'}
             </Button>
           </div>
 
-          <Button className="w-full gap-1.5" onClick={handleDownloadSigned} disabled={processing}>
+          <Button className="w-full gap-1.5" onClick={handleDownloadSigned} disabled={processing} data-test="permit-download-signed">
             <PenLine className="h-4 w-4" />
             {processing ? 'Processing…' : 'Download Signed Form'}
           </Button>
@@ -329,7 +375,8 @@ function PermitFormsSection() {
   const city = CITY_OPTIONS.find((c) => c.key === selectedCity) ?? CITY_OPTIONS[0]
   const nocJurisdiction = NOC_JURISDICTIONS.find((j) => j.key === selectedNocKey) ?? NOC_JURISDICTIONS[0]
 
-  const signTarget: SignTarget = formType === 'city-permit'
+  /* memoized: the sign dialog rebuilds its PDF off this object, a new object each render would reset the pad */
+  const signTarget: SignTarget = useMemo(() => (formType === 'city-permit'
     ? {
         label: `${city.label} — Building Permit`,
         pdfPath: city.pdfPath,
@@ -341,12 +388,21 @@ function PermitFormsSection() {
         pdfPath: nocJurisdiction.pdfPath,
         portalUrl: 'https://www.miami-dadeclerk.com/official-records',
         downloadName: nocJurisdiction.downloadName,
-      }
+      }), [formType, city, nocJurisdiction])
 
   const pdfAvailKey = formType === 'city-permit'
     ? `city-permit/${selectedCity}`
     : nocJurisdiction.pdfPath.replace('/permits/', '').replace('.pdf', '')
   const pdfAvailable = avail[pdfAvailKey] ?? false
+
+  /* task_188: the blank PDF is fetched as soon as the form is picked, so Download Blank hands over a ready file inside the tap */
+  const blankBytes = usePdfBytes(pdfAvailable ? signTarget.pdfPath : null)
+  const blank = useMemo(() => (blankBytes ? pdfFile(blankBytes, signTarget.pdfPath.split('/').pop() ?? 'permit.pdf') : null), [blankBytes, signTarget.pdfPath])
+  const [viewing, setViewing] = useState<File | null>(null)
+  const save = useCallback((f: File, okText: string) => {
+    // the viewer is our own full-screen screen; the sign dialog closes first so nothing modal sits over it
+    saveNow(f, (file) => { setSigOpen(false); setViewing(file) }, (r) => { if (r !== 'cancelled') toast.success(okText) })
+  }, [])
 
   return (
     <Card className="rounded-xl shadow-sm overflow-hidden">
@@ -448,10 +504,12 @@ function PermitFormsSection() {
                     variant="outline"
                     size="sm"
                     className="gap-1.5"
-                    onClick={() => window.open(signTarget.pdfPath, '_blank')}
+                    disabled={!blank}
+                    onClick={() => blank && save(blank, 'Blank form saved.')}
+                    data-test="permit-blank"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Download Blank
+                    {blank ? 'Download Blank' : 'Loading…'}
                   </Button>
                 </>
               ) : (
@@ -478,7 +536,10 @@ function PermitFormsSection() {
         open={sigOpen}
         onClose={() => setSigOpen(false)}
         target={signTarget}
+        blank={blank}
+        onSave={save}
       />
+      <PdfViewer file={viewing} onClose={() => setViewing(null)} onSave={(f) => save(f, 'Form saved.')} />
     </Card>
   )
 }
