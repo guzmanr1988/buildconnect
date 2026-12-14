@@ -34,9 +34,11 @@ export const FORM_BOXES: FormBoxes[] = [
     b(1, 322, 161, 264, 15, 'contractor', 'Signature of Qualifier', 'Signature23'),
     b(1, 128, 73, 168, 11, 'notary', 'Signature of Notary Public (owner)', 'Page 1 Signature of Notary Public Column 1'),
     b(1, 419, 70, 164, 11, 'notary', 'Signature of Notary Public (qualifier)', 'Page 1 Signature of Notary Public_2 Column 2'),
-    b(3, 38, 254, 330, 13, 'owner', "Signature(s) of Owner(s) or Owner(s)' Authorized Officer (NOC)"),
+    b(3, 92, 240, 189, 9, 'owner', "NOC owner signature line, left (under 'Signature(s) of Owner(s) or Owner(s)' Authorized Officer', printed 'Prepared By')"),
+    b(3, 349, 240, 224, 9, 'owner', "NOC owner signature line, right (under 'Signature(s) of Owner(s) or Owner(s)' Authorized Officer', printed 'Prepared By')"),
     b(3, 298, 132, 276, 14, 'notary', 'Signature of Notary Public (NOC)', 'page 3 Signature24'),
-    b(3, 38, 62, 330, 14, 'owner', "Signature(s) of Owner(s) (verification)"),
+    b(3, 52, 42, 229, 16, 'owner', 'NOC verification By, left (Owner(s) who signed above)'),
+    b(3, 313, 42, 260, 16, 'owner', 'NOC verification By, right (Owner(s) who signed above)'),
     ...DADE_P4,
   ] },
   { path: '/permits/city-permit/doral.pdf', sha256: '9548a251247b5a92963727f507d052bb1d4d5b2afa6112fa7233fbad8bad58af', boxes: [
@@ -44,9 +46,11 @@ export const FORM_BOXES: FormBoxes[] = [
     b(1, 323, 163, 264, 12, 'contractor', 'Signature of Qualifier', 'Signature of Qualifier'),
     b(1, 128, 79, 168, 10, 'notary', 'Signature of Notary Public (owner)', 'Signature of Notary Public for Owner'),
     b(1, 419, 71, 168, 11, 'notary', 'Signature of Notary Public (qualifier)', 'Signature of Qualifier Notary'),
-    b(3, 38, 254, 330, 13, 'owner', "Signature(s) of Owner(s) or Owner(s)' Authorized Officer (NOC)"),
+    b(3, 92, 240, 189, 9, 'owner', "NOC owner signature line, left (under 'Signature(s) of Owner(s) or Owner(s)' Authorized Officer', printed 'Prepared By')"),
+    b(3, 349, 240, 224, 9, 'owner', "NOC owner signature line, right (under 'Signature(s) of Owner(s) or Owner(s)' Authorized Officer', printed 'Prepared By')"),
     b(3, 298, 132, 276, 14, 'notary', 'Signature of Notary Public', 'page 3 Signature24'),
-    b(3, 38, 62, 330, 14, 'owner', "Signature(s) of Owner(s) (verification)"),
+    b(3, 52, 42, 229, 16, 'owner', 'NOC verification By, left (Owner(s) who signed above)'),
+    b(3, 313, 42, 260, 16, 'owner', 'NOC verification By, right (Owner(s) who signed above)'),
     ...DADE_P4,
   ] },
   { path: '/permits/city-permit/fort-lauderdale.pdf', sha256: 'de149a7b9150427ac7b726322f4b44ba2d7b63c37f42fdbe32352dfa49b41687', boxes: [
@@ -108,8 +112,24 @@ export const FORM_BOXES: FormBoxes[] = [
   { path: '/permits/notice-of-commencement/monroe-county.pdf', sha256: 'f9be564f34ab873c04b2cbb1a3ec16deeb0174e0339ecf276362801ca03ddd2f', boxes: [
     b(1, 56, 173, 516, 20, 'owner', "Signature(s) of Owner(s) or Lessee, or Owner(s)' or Lessee's Authorized Officer"),
   ] },
-  /* notice-of-commencement/miami-dade.pdf: pages 1-3 carry no signature text for pdf.js; its spots are mapped from the render pass
-     (kratos aykqi Q4). Until then it is NOT listed, so it signs nothing (Download Blank still works). */
+  /* task_435 (kratos u7p74): scanned pages (300 dpi image, no text, no fields), so every spot was measured from the scan's drawn lines
+     through the page's image matrix. p1 = Notice of Commencement (same layout as the city forms' page 3), p2 = Notice of Termination,
+     p3 = Release of Lien and Affidavit (the contractor's document: Sir signs both lines), p4 = information sheet, no signature. */
+  { path: '/permits/notice-of-commencement/miami-dade.pdf', sha256: '1c9d5f9649e6a94202d29a94378ba9330aab418e2e4c62c2b2c1d141a6523cf0', boxes: [
+    b(1, 93, 237, 189, 11, 'owner', "NOC owner signature line, left (under 'Signature(s) of Owner(s) or Owner(s)' Authorized Officer', printed 'Prepared By')"),
+    b(1, 354, 236, 224, 11, 'owner', "NOC owner signature line, right (under 'Signature(s) of Owner(s) or Owner(s)' Authorized Officer', printed 'Prepared By')"),
+    b(1, 300, 132, 275, 12, 'notary', 'Signature of Notary Public (NOC)'),
+    b(1, 54, 38, 227, 16, 'owner', 'NOC verification By, left (Owner(s) who signed above)'),
+    b(1, 313, 38, 261, 16, 'owner', 'NOC verification By, right (Owner(s) who signed above)'),
+    b(2, 111, 336, 171, 18, 'owner', 'Notice of Termination: Owner Signature (left)'),
+    b(2, 372, 336, 202, 18, 'owner', 'Notice of Termination: Owner Signature (right)'),
+    b(2, 112, 240, 202, 16, 'notary', 'Notice of Termination: Notary Signature'),
+    b(3, 327, 249, 217, 18, 'contractor', 'Release of Lien: Contractor (SEAL)'),
+    b(3, 338, 220, 235, 14, 'contractor', 'Release of Lien: By (President of the contractor)'),
+    b(3, 49, 249, 235, 18, 'other', 'Release of Lien: Witness 1'),
+    b(3, 49, 220, 235, 18, 'other', 'Release of Lien: Witness 2'),
+    b(3, 105, 88, 168, 16, 'notary', 'Release of Lien: Notary Public'),
+  ] },
 ]
 
 export const boxesFor = (path: string, sha256: string): SigBox[] | null => {
