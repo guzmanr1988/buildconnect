@@ -111,3 +111,6 @@ jobs:
 
       - name: Permit PDF save tests (task_188)
         run: npx tsx tests/permit-save/runner.mts
+
+      - name: Permit signature boxes tests (task_188 part 2)
+        run: npx tsx tests/permit-sign/runner.mts
