@@ -71,7 +71,7 @@ const fakeNav = (share: (() => Promise<void>) | null, canShare = true) => ({
 const src = readFileSync(new URL('../../src/features/vendor/pages/permits.tsx', import.meta.url), 'utf8')
 t('permits page: no window.open of a PDF (only the official-portal link stays)', !/window\.open\([^)]*pdfPath/.test(src) && (src.match(/window\.open\(/g) ?? []).length === 1 && src.includes("window.open(signTarget.portalUrl, '_blank')"))
 t('permits page: no a.download on the page itself (it lives in save-pdf for desktop only)', !/\.download\s*=/.test(src))
-t('permits page: signed PDF built on every stroke (endStroke), not after the tap', src.includes("padRef.current.addEventListener('endStroke', () => { void build() })") && !/handleDownloadSigned = async/.test(src))
+t('permits page: signed PDF built on every stroke (endStroke), not after the tap', src.includes("padRef.current.addEventListener('endStroke', () => endRef.current())") && !/handleDownloadSigned = async/.test(src))
 t('permits page: Download Blank waits for the ready file', src.includes('disabled={!blank}') && src.includes("onClick={() => blank && save(blank, 'Blank form saved.')}"))
 t('permits page: our viewer has a visible Close and a Save', src.includes('data-test="pdf-viewer-close"') && src.includes('data-test="pdf-viewer-save"') && src.includes('<iframe src={url}'))
 const lib = readFileSync(new URL('../../src/lib/save-pdf.ts', import.meta.url), 'utf8')

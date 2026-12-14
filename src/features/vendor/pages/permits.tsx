@@ -6,7 +6,6 @@ import {
   Briefcase, User, ChevronsUpDown,
 } from 'lucide-react'
 import SignaturePad from 'signature_pad'
-import { PDFDocument } from 'pdf-lib'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -43,6 +42,7 @@ import {
 } from '@/stores/vendor-permits-store'
 import { matchesSearch } from '@/lib/search-match'
 import { pdfFile, saveNow, saveRoute, saveEnv } from '@/lib/save-pdf'
+import { signPdf, roleCounts, type Signatures } from '@/lib/permit-sign'
 
 // ─── Animation ───────────────────────────────────────────────────────────────
 
@@ -200,6 +200,49 @@ function usePdfBytes(path: string | null) {
   return bytes
 }
 
+/* task_188 part 2: the drawn ink only (transparent margins cut), so the stamp fills its box instead of shrinking a mostly-empty canvas */
+function inkPng(canvas: HTMLCanvasElement): string | null {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const { width: w, height: h } = canvas
+  const d = ctx.getImageData(0, 0, w, h).data
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  if (x1 < 0) return null
+  const out = document.createElement('canvas')
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1
+  out.getContext('2d')?.drawImage(canvas, x0, y0, out.width, out.height, 0, 0, out.width, out.height)
+  return out.toDataURL('image/png')
+}
+
+/* one signature pad (same pad settings as before); onEnd runs after every stroke */
+function usePad(open: boolean, onEnd: () => void) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const padRef = useRef<SignaturePad | null>(null)
+  const endRef = useRef(onEnd)
+  endRef.current = onEnd
+  useEffect(() => {
+    if (!open) { padRef.current?.off(); padRef.current = null; return }
+    const timer = setTimeout(() => {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      const dpr = window.devicePixelRatio || 1
+      canvas.width = rect.width * dpr
+      canvas.height = rect.height * dpr
+      const ctx = canvas.getContext('2d')
+      if (ctx) ctx.scale(dpr, dpr)
+      padRef.current = new SignaturePad(canvas, { backgroundColor: 'rgba(255,255,255,0)', penColor: '#111827', minWidth: 1, maxWidth: 3 })
+      // the signed PDF is rebuilt after every stroke, so the save button hands over a READY file inside the tap (iPhone share menu)
+      padRef.current.addEventListener('endStroke', () => endRef.current())
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [open])
+  return { canvasRef, padRef }
+}
+
+const ROLE_WORDS = { contractor: 'Contractor signs (you)', owner: 'Owner signs (hand the phone to the homeowner)' } as const
+
 function SignatureCaptureDialog({
   open,
   onClose,
@@ -213,77 +256,54 @@ function SignatureCaptureDialog({
   blank: File | null
   onSave: (f: File, okText: string) => void
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const padRef = useRef<SignaturePad | null>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
   const [processing, setProcessing] = useState(false)
-  const [signed, setSigned] = useState<File | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [signed, setSigned] = useState<{ file: File; c: number; o: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const src = usePdfBytes(open && target ? target.pdfPath : null)
-  const srcRef = useRef<ArrayBuffer | null>(null)
-  srcRef.current = src
+  const buildRef = useRef<() => void>(() => {})
+  const con = usePad(open, () => buildRef.current()), own = usePad(open, () => buildRef.current())
+  const seq = useRef(0)
+  const n = target ? roleCounts(target.pdfPath) : null
+  useEffect(() => { if (!open) { setSigned(null); setError(null) } }, [open])
 
-  /* task_188: the signed PDF is built after every stroke (not after the tap), so Download Signed Form hands over a ready file */
-  const build = useCallback(async () => {
-    const pad = padRef.current, bytes = srcRef.current
-    if (!target || !pad || pad.isEmpty() || !bytes) { setSigned(null); return }
-    setProcessing(true); setFailed(false)
+  /* task_188 part 2 (Sir 21:50Z): each signature goes into every box for that signer on every page, not one stamp on page 1 */
+  const build = async () => {
+    const pads = { contractor: con, owner: own }
+    const drawn = (['contractor', 'owner'] as const).filter((r) => pads[r].padRef.current && !pads[r].padRef.current.isEmpty())
+    if (!target || !src || drawn.length === 0) { setSigned(null); return }
+    const my = ++seq.current
+    setProcessing(true)
     try {
-      const sigDataUrl = pad.toDataURL('image/png')
-      const pdfDoc = await PDFDocument.load(bytes.slice(0))
-      const sigBytes = await fetch(sigDataUrl).then((r) => r.arrayBuffer())
-      const sigImage = await pdfDoc.embedPng(sigBytes)
-      const page = pdfDoc.getPages()[0]
-      const { width } = page.getSize()
-      const dims = sigImage.scale(0.45)
-      page.drawImage(sigImage, { x: width - dims.width - 50, y: 90, width: dims.width, height: dims.height })
-      setSigned(pdfFile(await pdfDoc.save(), target.downloadName))
+      const sigs: Signatures = {}
+      for (const r of drawn) {
+        const url = inkPng(pads[r].canvasRef.current as HTMLCanvasElement)
+        if (url) sigs[r] = await fetch(url).then((x) => x.arrayBuffer())
+      }
+      const out = await signPdf(src.slice(0), target.pdfPath, sigs)
+      if (my !== seq.current) return
+      if (!out) { setSigned(null); setError('This form cannot be signed here yet. Use Download Blank.'); return }
+      setError(null)
+      setSigned({ file: pdfFile(out.bytes, target.downloadName), c: out.stamps.filter((x) => x.box.role === 'contractor').length, o: out.stamps.filter((x) => x.box.role === 'owner').length })
     } catch {
-      setSigned(null); setFailed(true)
+      if (my === seq.current) { setSigned(null); setError('Could not process PDF. Try downloading from the portal.') }
     } finally {
-      setProcessing(false)
+      if (my === seq.current) setProcessing(false)
     }
-  }, [target])
+  }
+  buildRef.current = () => { void build() }
+  /* the stored PDF may land after the first stroke: build then */
+  useEffect(() => { if (src) buildRef.current() }, [src])
 
-  useEffect(() => {
-    if (!open) {
-      padRef.current?.off()
-      padRef.current = null
-      setSigned(null); setFailed(false)
-      return
-    }
-    const timer = setTimeout(() => {
-      const canvas = canvasRef.current
-      if (!canvas) return
-      const rect = canvas.getBoundingClientRect()
-      const dpr = window.devicePixelRatio || 1
-      canvas.width = rect.width * dpr
-      canvas.height = rect.height * dpr
-      const ctx = canvas.getContext('2d')
-      if (ctx) ctx.scale(dpr, dpr)
-      padRef.current = new SignaturePad(canvas, {
-        backgroundColor: 'rgba(255,255,255,0)',
-        penColor: '#111827',
-        minWidth: 1,
-        maxWidth: 3,
-      })
-      padRef.current.addEventListener('endStroke', () => { void build() })
-    }, 120)
-    return () => clearTimeout(timer)
-  }, [open, build])
-
-  /* the source PDF may land after the first stroke: build then */
-  useEffect(() => { if (src && padRef.current && !padRef.current.isEmpty()) void build() }, [src, build])
-
+  /* NO await before onSave: the iPhone share menu only opens inside the tap */
   const handleDownloadSigned = () => {
     if (!target) return
-    if (!padRef.current || padRef.current.isEmpty()) {
-      toast.error('Draw your signature first.')
-      return
-    }
-    if (failed) { toast.error('Could not process PDF. Try downloading from the portal.'); return }
+    const drawn = [con, own].some((p) => p.padRef.current && !p.padRef.current.isEmpty())
+    if (!drawn) { toast.error('Draw your signature first.'); return }
+    if (error) { toast.error(error); return }
     if (!signed) return // still building; the button says so
-    onSave(signed, 'Signed form saved.')
+    const { c, o } = signed
+    onSave(signed.file, `Signed form saved. Contractor signature in ${c} ${c === 1 ? 'box' : 'boxes'}, owner signature in ${o} ${o === 1 ? 'box' : 'boxes'}.`)
   }
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -294,41 +314,48 @@ function SignatureCaptureDialog({
   }
 
   if (!target) return null
+  const roles = (['contractor', 'owner'] as const).filter((r) => r === 'contractor' || (n?.owner ?? 0) > 0)
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-heading">{target.label}</DialogTitle>
           <DialogDescription>
-            Draw your signature, then download the signed form.
+            {n ? 'Sign once. Each signature goes into every box for that signer on every page.' : 'This form cannot be signed here yet. Use Download Blank.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-1">
-          {/* Signature pad */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label>Signature</Label>
-              <button
-                onClick={() => { padRef.current?.clear(); setSigned(null); setFailed(false) }}
-                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Clear
-              </button>
-            </div>
-            <div className="rounded-lg border border-dashed border-border bg-muted/20 overflow-hidden">
-              <canvas
-                ref={canvasRef}
-                className="w-full"
-                style={{ height: 140, touchAction: 'none', cursor: 'crosshair' }}
-              />
-            </div>
-            <p className="text-[11px] text-muted-foreground">Draw with mouse or touch</p>
-          </div>
+          {n && roles.map((role) => {
+            const p = role === 'contractor' ? con : own
+            const count = role === 'contractor' ? n.contractor : n.owner
+            return (
+              <div className="space-y-1.5" key={role}>
+                <div className="flex items-center justify-between">
+                  <Label>{ROLE_WORDS[role]} <span className="text-[11px] font-normal text-muted-foreground">({count} {count === 1 ? 'box' : 'boxes'})</span></Label>
+                  <button
+                    onClick={() => { p.padRef.current?.clear(); setError(null); buildRef.current() }}
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                    data-test={`permit-clear-${role}`}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Clear
+                  </button>
+                </div>
+                <div className="rounded-lg border border-dashed border-border bg-muted/20 overflow-hidden">
+                  <canvas
+                    ref={p.canvasRef}
+                    className="w-full"
+                    style={{ height: 120, touchAction: 'none', cursor: 'crosshair' }}
+                    data-test={`permit-canvas-${role}`}
+                  />
+                </div>
+              </div>
+            )
+          })}
+          {n && <p className="text-[11px] text-muted-foreground">Draw with mouse or finger. Notary boxes are left blank.</p>}
 
-          {/* Quick actions */}
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" size="sm" className="gap-1.5 text-xs w-full" disabled={!blank} onClick={() => blank && onSave(blank, 'Blank form saved.')} data-test="permit-sign-blank">
               <Download className="h-3.5 w-3.5" />
@@ -336,12 +363,11 @@ function SignatureCaptureDialog({
             </Button>
           </div>
 
-          <Button className="w-full gap-1.5" onClick={handleDownloadSigned} disabled={processing} data-test="permit-download-signed">
+          <Button className="w-full gap-1.5" onClick={handleDownloadSigned} disabled={processing || !n} data-test="permit-download-signed">
             <PenLine className="h-4 w-4" />
             {processing ? 'Processing…' : 'Download Signed Form'}
           </Button>
 
-          {/* Upload signed copy */}
           <div className="border-t pt-3">
             <p className="text-xs text-muted-foreground mb-2">
               Have a signed copy already? Upload and attach it to a permit record in the Tracker.
