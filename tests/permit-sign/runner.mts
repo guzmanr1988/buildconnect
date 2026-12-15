@@ -37,10 +37,13 @@ for (const f of FORM_BOXES) {
   t(`${name}: every field-backed box still equals its field widget rect`, f.boxes.filter((x) => x.field).every((x) => { const w = orig.getForm().getFieldMaybe(x.field as string)?.acroField.getWidgets()[x.widget ?? 0]?.getRectangle(); return !!w && Math.round(w.x) === x.x && Math.round(w.y) === x.y && Math.round(w.width) === x.w && Math.round(w.height) === x.h }))
   t(`${name}: every box inside a real page`, f.boxes.every((x) => { const pg = orig.getPages()[x.page - 1]; if (!pg) return false; const { width, height } = pg.getSize(); return x.x >= 0 && x.y >= 0 && x.x + x.w <= width && x.y + x.h <= height }))
   const out = await signPdf(src, f.path, { contractor: png, owner: png })
-  const want = { contractor: f.boxes.filter((x) => x.role === 'contractor').length, owner: f.boxes.filter((x) => x.role === 'owner').length }
-  const got = { contractor: out?.stamps.filter((x) => x.box.role === 'contractor').length, owner: out?.stamps.filter((x) => x.box.role === 'owner').length }
+  const nRole = (r: string) => f.boxes.filter((x) => x.role === r).length
+  // task_747: both signed -> every 'either' box takes the contractor ink
+  const want = { contractor: nRole('contractor') + nRole('either'), owner: nRole('owner') }
+  const got = { contractor: out?.stamps.filter((x) => x.ink === 'contractor').length, owner: out?.stamps.filter((x) => x.ink === 'owner').length }
   t(`${name}: stamped boxes per signer = listed spots (contractor ${want.contractor}, owner ${want.owner}); got ${JSON.stringify(got)}`, !!out && got.contractor === want.contractor && got.owner === want.owner)
-  t(`${name}: notary / other boxes get 0 stamps`, !!out && out.stamps.every((x) => x.box.role === 'contractor' || x.box.role === 'owner'))
+  t(`${name}: notary / other boxes get 0 stamps`, !!out && out.stamps.every((x) => x.box.role === 'contractor' || x.box.role === 'owner' || x.box.role === 'either'))
+  t(`t747 ${name}: ink follows the box (contractor box = contractor ink, owner box = owner ink, either = contractor ink when both signed)`, !!out && out.stamps.every((x) => x.ink === (x.box.role === 'owner' ? 'owner' : 'contractor')))
   t(`${name} NEG: no stamp lands in a box of the other signer`, !!out && out.stamps.every((x) => !f.boxes.some((o) => o.role !== x.box.role && o.page === x.box.page && inside(x, o))))
   if (out) {
     const d = await PDFDocument.load(out.bytes, { updateMetadata: false })
@@ -49,19 +52,30 @@ for (const f of FORM_BOXES) {
       d.getPageCount() === orig.getPageCount() && draws.every((ds, i) => ds.length === out.stamps.filter((x) => x.box.page === i + 1).length && ds.every((r) => out.stamps.some((x) => x.box.page === i + 1 && inside(r, x.box)))))
   }
   const onlyC = await signPdf(src, f.path, { contractor: png })
-  t(`${name} NEG: owner pad left empty -> owner boxes stay blank`, !!onlyC && onlyC.stamps.every((x) => x.box.role === 'contractor') && onlyC.stamps.length === want.contractor)
+  t(`${name} NEG: owner pad left empty -> owner boxes stay blank`, !!onlyC && onlyC.stamps.every((x) => x.ink === 'contractor' && x.box.role !== 'owner') && onlyC.stamps.length === want.contractor)
+  // task_747 (Sir 12-15 22:38Z): owner signs alone -> owner boxes AND every 'either' box take the owner ink; contractor-only boxes stay blank
+  const onlyO = await signPdf(src, f.path, { owner: png })
+  t(`t747 ${name}: owner pad alone fills owner + either boxes (${nRole('owner') + nRole('either')}) with owner ink`, !!onlyO && onlyO.stamps.every((x) => x.ink === 'owner') && onlyO.stamps.length === nRole('owner') + nRole('either'))
+  t(`t747 ${name} NEG: owner pad alone never stamps a contractor-only box`, !!onlyO && onlyO.stamps.every((x) => x.box.role !== 'contractor'))
 }
 t('real placements checked across all mapped forms (not vacuous)', placements === 58)
 t('NEG: a path not in the table signs nothing (null, no free stamp)', (await signPdf(readFileSync(new URL('notice-of-commencement/miami-dade.pdf', pub)), '/permits/notice-of-commencement/not-listed.pdf', { contractor: png })) === null)
 t('NEG: bytes that differ from the table sign nothing', (await signPdf(Buffer.concat([readFileSync(new URL('city-permit/miami.pdf', pub)), Buffer.from('\n')]), '/permits/city-permit/miami.pdf', { contractor: png, owner: png })) === null)
 t('fitInBox keeps aspect, pads 1pt, stays inside', (() => { const r = fitInBox({ x: 10, y: 20, w: 102, h: 22 }, 100, 40); return r.x === 11 && r.y === 21 && Math.abs(r.h - 20) < 1e-9 && Math.abs(r.w - 50) < 1e-9 })())
 const SIR_LABEL = /agent|contractor|applicant|qualifier|permit holder/i
-t('roles (Sir 22:01Z): agent/contractor/applicant/qualifier/permit-holder labels = contractor; owner only on owner-alone labels; notary labels = notary',
-  FORM_BOXES.every((f) => f.boxes.every((x) => (x.role === 'notary' || x.role === 'other') ? !/notary/i.test(x.label) || x.role === 'notary' : SIR_LABEL.test(x.label) ? x.role === 'contractor' : x.role === 'owner')))
-t('roleCounts: Miami 1+1, West Palm Beach 2+0, Cape Coral 5+11, Miami-Dade + Doral 2+6, NOC Miami-Dade 2+6, unlisted null',
-  JSON.stringify(roleCounts('/permits/city-permit/miami.pdf')) === '{"contractor":1,"owner":1}' && JSON.stringify(roleCounts('/permits/city-permit/west-palm-beach.pdf')) === '{"contractor":2,"owner":0}'
-  && JSON.stringify(roleCounts('/permits/city-permit/cape-coral.pdf')) === '{"contractor":5,"owner":11}'
-  && ['/permits/city-permit/miami-dade.pdf', '/permits/city-permit/doral.pdf', '/permits/notice-of-commencement/miami-dade.pdf'].every((x) => JSON.stringify(roleCounts(x)) === '{"contractor":2,"owner":6}')
+t('roles (Sir 22:01Z + task_747): agent/contractor/applicant/qualifier/permit-holder labels = contractor, or either when they also name the owner; owner only on owner-alone labels; notary labels = notary',
+  FORM_BOXES.every((f) => f.boxes.every((x) => (x.role === 'notary' || x.role === 'other') ? !/notary/i.test(x.label) || x.role === 'notary' : SIR_LABEL.test(x.label) ? x.role === (/owner/i.test(x.label) ? 'either' : 'contractor') : x.role === 'owner')))
+{
+  const EITHER = ['city-permit/miami-dade p1 31,161', 'city-permit/doral p1 32,164', 'city-permit/fort-lauderdale p2 37,509', 'city-permit/west-palm-beach p1 18,273', 'city-permit/cutler-bay p3 59,675', 'city-permit/lee-county p1 138,67', 'city-permit/cape-coral p4 465,446', 'city-permit/fort-myers p1 221,174', 'city-permit/marathon p1 373,123']
+  const got = FORM_BOXES.flatMap((f) => f.boxes.filter((x) => x.role === 'either').map((x) => `${f.path.replace('/permits/', '').replace('.pdf', '')} p${x.page} ${x.x},${x.y}`))
+  t('t747: either = exactly the 9 owner-or-agent boxes (Doral, Miami-Dade, Ft Lauderdale, WPB, Cutler Bay, Lee, Cape Coral p4, Ft Myers, Marathon p1)', got.length === 9 && EITHER.every((k) => got.includes(k)))
+  t('t747 NEG: no contractor-only box names the owner', FORM_BOXES.every((f) => f.boxes.every((x) => x.role !== 'contractor' || !/owner/i.test(x.label))))
+}
+t('roleCounts (task_747: either counted for both): Miami 1+1, West Palm Beach 2+1, Cape Coral 5+12, Miami-Dade + Doral 2+7, NOC Miami-Dade 2+6, unlisted null',
+  JSON.stringify(roleCounts('/permits/city-permit/miami.pdf')) === '{"contractor":1,"owner":1}' && JSON.stringify(roleCounts('/permits/city-permit/west-palm-beach.pdf')) === '{"contractor":2,"owner":1}'
+  && JSON.stringify(roleCounts('/permits/city-permit/cape-coral.pdf')) === '{"contractor":5,"owner":12}'
+  && ['/permits/city-permit/miami-dade.pdf', '/permits/city-permit/doral.pdf'].every((x) => JSON.stringify(roleCounts(x)) === '{"contractor":2,"owner":7}')
+  && JSON.stringify(roleCounts('/permits/notice-of-commencement/miami-dade.pdf')) === '{"contractor":2,"owner":6}'
   && roleCounts('/permits/notice-of-commencement/not-listed.pdf') === null)
 /* task_435 (kratos u7p74): no stamp box may sit on printed words. Printed words come from the page's own content stream: each BT..ET run
    that holds a letter or digit -> a generous rect (baseline - 0.25 size .. + 0.75 size high, 0.5 size wide per char). Underscore-only
