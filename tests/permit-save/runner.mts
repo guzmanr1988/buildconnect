@@ -74,6 +74,14 @@ t('permits page: no a.download on the page itself (it lives in save-pdf for desk
 t('permits page: signed PDF built on every stroke (endStroke), not after the tap', src.includes("padRef.current.addEventListener('endStroke', () => endRef.current())") && !/handleDownloadSigned = async/.test(src))
 t('permits page: Download Blank waits for the ready file', src.includes('disabled={!blank}') && src.includes("onClick={() => blank && save(blank, 'Blank form saved.')}"))
 t('permits page: our viewer has a visible Close and a Save', src.includes('data-test="pdf-viewer-close"') && src.includes('data-test="pdf-viewer-save"') && src.includes('<iframe src={url}'))
+// task_649 (Sir 12-15 14:30Z): View Signed Form next to Download Signed Form, same signed file, our own viewer, no save
+const actions = src.slice(src.indexOf('data-test="permit-signed-actions"'), src.indexOf('data-test="permit-download-signed"') + 200)
+t('permits page: View Signed Form sits next to Download Signed Form (same 2-column row)', src.includes('data-test="permit-signed-actions"') && actions.includes('data-test="permit-view-signed"') && actions.includes('View Signed Form') && actions.includes('Download Signed Form') && actions.indexOf('permit-view-signed') < actions.indexOf('permit-download-signed'))
+const viewFn = src.slice(src.indexOf('const handleViewSigned'), src.indexOf('const handleDownloadSigned')).replace(/\/\*[\s\S]*?\*\//g, '')  // code only, comments dropped
+t('permits page: View opens the SAME signed file as Download in our viewer', viewFn.includes('readySigned()') && viewFn.includes('setViewing(s.file)') && src.includes("onSave(s.file, `Signed form saved.") && /const handleDownloadSigned = \(\) => \{\s*const s = readySigned\(\)/.test(src))
+t('permits page NEG: View never saves, shares, downloads or opens a window', viewFn.length > 0 && !/onSave|saveNow|share|download|window\.open|\.click\(/i.test(viewFn.replace('handleViewSigned', '')))
+t('permits page: signed viewer is a nested dialog with our PdfViewer (Close back to the sign dialog)', src.includes('<DialogPrimitive.Root open={!!viewing}') && src.includes('<PdfViewer file={viewing} onClose={() => setViewing(null)}') && src.includes('data-test="permit-signed-viewer"'))
+t('permits page: closing the sign dialog also clears the signed viewer', src.includes('setSigned(null); setError(null); setViewing(null)'))
 const lib = readFileSync(new URL('../../src/lib/save-pdf.ts', import.meta.url), 'utf8')
 t('save-pdf: no window.open anywhere', !/window\.open\(/.test(lib))
 

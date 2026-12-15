@@ -3,13 +3,14 @@ import { motion, type Variants } from 'framer-motion'
 import {
   FileCheck2, Plus, Pencil, Trash2, Search, Paperclip,
   Building2, PenLine, Download, Upload, RotateCcw, ChevronDown, ChevronUp,
-  Briefcase, User, ChevronsUpDown,
+  Briefcase, User, ChevronsUpDown, Eye,
 } from 'lucide-react'
 import SignaturePad from 'signature_pad'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -265,7 +266,9 @@ function SignatureCaptureDialog({
   const con = usePad(open, () => buildRef.current()), own = usePad(open, () => buildRef.current())
   const seq = useRef(0)
   const n = target ? roleCounts(target.pdfPath) : null
-  useEffect(() => { if (!open) { setSigned(null); setError(null) } }, [open])
+  /* task_649 (Sir 12-15 14:30Z): View Signed Form = the same signed file as Download, shown in our own viewer (#624) without saving */
+  const [viewing, setViewing] = useState<File | null>(null)
+  useEffect(() => { if (!open) { setSigned(null); setError(null); setViewing(null) } }, [open])
 
   /* task_188 part 2 (Sir 21:50Z): each signature goes into every box for that signer on every page, not one stamp on page 1 */
   const build = async () => {
@@ -295,15 +298,27 @@ function SignatureCaptureDialog({
   /* the stored PDF may land after the first stroke: build then */
   useEffect(() => { if (src) buildRef.current() }, [src])
 
+  /* the signed file both buttons hand over, or null after telling why not */
+  const readySigned = () => {
+    if (!target) return null
+    const drawn = [con, own].some((p) => p.padRef.current && !p.padRef.current.isEmpty())
+    if (!drawn) { toast.error('Draw your signature first.'); return null }
+    if (error) { toast.error(error); return null }
+    return signed // null while still building; the buttons say so
+  }
+
+  /* view only: no save, no share, no new window; the sign dialog and both signatures stay as they are under it */
+  const handleViewSigned = () => {
+    const s = readySigned()
+    if (s) setViewing(s.file)
+  }
+
   /* NO await before onSave: the iPhone share menu only opens inside the tap */
   const handleDownloadSigned = () => {
-    if (!target) return
-    const drawn = [con, own].some((p) => p.padRef.current && !p.padRef.current.isEmpty())
-    if (!drawn) { toast.error('Draw your signature first.'); return }
-    if (error) { toast.error(error); return }
-    if (!signed) return // still building; the button says so
-    const { c, o } = signed
-    onSave(signed.file, `Signed form saved. Contractor signature in ${c} ${c === 1 ? 'box' : 'boxes'}, owner signature in ${o} ${o === 1 ? 'box' : 'boxes'}.`)
+    const s = readySigned()
+    if (!s) return
+    const { c, o } = s
+    onSave(s.file, `Signed form saved. Contractor signature in ${c} ${c === 1 ? 'box' : 'boxes'}, owner signature in ${o} ${o === 1 ? 'box' : 'boxes'}.`)
   }
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -363,10 +378,16 @@ function SignatureCaptureDialog({
             </Button>
           </div>
 
-          <Button className="w-full gap-1.5" onClick={handleDownloadSigned} disabled={processing || !n} data-test="permit-download-signed">
-            <PenLine className="h-4 w-4" />
-            {processing ? 'Processing…' : 'Download Signed Form'}
-          </Button>
+          <div className="grid grid-cols-2 gap-2" data-test="permit-signed-actions">
+            <Button variant="outline" className="w-full h-auto min-h-9 gap-1.5 whitespace-normal py-2" onClick={handleViewSigned} disabled={processing || !n} data-test="permit-view-signed">
+              <Eye className="h-4 w-4 shrink-0" />
+              {processing ? 'Processing…' : 'View Signed Form'}
+            </Button>
+            <Button className="w-full h-auto min-h-9 gap-1.5 whitespace-normal py-2" onClick={handleDownloadSigned} disabled={processing || !n} data-test="permit-download-signed">
+              <PenLine className="h-4 w-4 shrink-0" />
+              {processing ? 'Processing…' : 'Download Signed Form'}
+            </Button>
+          </div>
 
           <div className="border-t pt-3">
             <p className="text-xs text-muted-foreground mb-2">
@@ -383,6 +404,15 @@ function SignatureCaptureDialog({
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Close</Button>
         </DialogFooter>
+
+        {/* nested dialog: tapping or closing the viewer never dismisses the sign dialog; Close returns to it with the signatures kept */}
+        <DialogPrimitive.Root open={!!viewing} onOpenChange={(o) => { if (!o) setViewing(null) }}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Popup className="fixed inset-0 z-[100] outline-none" data-test="permit-signed-viewer">
+              <PdfViewer file={viewing} onClose={() => setViewing(null)} onSave={(f) => onSave(f, 'Signed form saved.')} />
+            </DialogPrimitive.Popup>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
       </DialogContent>
     </Dialog>
   )
