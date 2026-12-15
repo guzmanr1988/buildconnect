@@ -43,6 +43,7 @@ import {
 import { matchesSearch } from '@/lib/search-match'
 import { pdfFile, saveNow, saveRoute, saveEnv } from '@/lib/save-pdf'
 import { signPdf, roleCounts, type Signatures } from '@/lib/permit-sign'
+import { NOC_JURISDICTIONS } from '@/lib/noc-jurisdictions'
 
 // ─── Animation ───────────────────────────────────────────────────────────────
 
@@ -101,37 +102,7 @@ const CITY_OPTIONS: CityOption[] = [
   { key: 'islamorada',      label: 'Islamorada',              pdfPath: '/permits/city-permit/islamorada.pdf',      portalUrl: 'https://www.islamorada.fl.us/157/Building-Services' },
 ]
 
-// NOC: FL 713 text is statewide-uniform; recording is per county clerk.
-// Mainland jurisdictions reuse the generic FL-713 form (miami-dade.pdf as canonical).
-// Keys (Monroe / Key West / Marathon / Islamorada) record under Monroe County Clerk.
-interface NocJurisdiction {
-  key: string
-  label: string
-  pdfPath: string
-  downloadName: string
-}
-
-const NOC_JURISDICTIONS: NocJurisdiction[] = [
-  { key: 'miami',           label: 'City of Miami',           pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-miami-signed.pdf' },
-  { key: 'miami-dade',      label: 'Miami-Dade County',       pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-miami-dade-signed.pdf' },
-  { key: 'fort-lauderdale', label: 'Fort Lauderdale',         pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-fort-lauderdale-signed.pdf' },
-  { key: 'west-palm-beach', label: 'West Palm Beach',         pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-west-palm-beach-signed.pdf' },
-  { key: 'doral',           label: 'Doral',                   pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-doral-signed.pdf' },
-  { key: 'cutler-bay',      label: 'Cutler Bay',              pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-cutler-bay-signed.pdf' },
-  { key: 'homestead',       label: 'Homestead',               pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-homestead-signed.pdf' },
-  { key: 'opa-locka',       label: 'Opa-locka',               pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-opa-locka-signed.pdf' },
-  { key: 'miami-gardens',   label: 'Miami Gardens',           pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-miami-gardens-signed.pdf' },
-  { key: 'orlando',         label: 'Orlando',                 pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-orlando-signed.pdf' },
-  { key: 'tampa',           label: 'Tampa',                   pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-tampa-signed.pdf' },
-  { key: 'naples',          label: 'Naples',                  pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-naples-signed.pdf' },
-  { key: 'lee-county',      label: 'Lee County',              pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-lee-county-signed.pdf' },
-  { key: 'cape-coral',      label: 'Cape Coral',              pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-cape-coral-signed.pdf' },
-  { key: 'fort-myers',      label: 'Fort Myers',              pdfPath: '/permits/notice-of-commencement/miami-dade.pdf',   downloadName: 'noc-fort-myers-signed.pdf' },
-  { key: 'monroe-county',   label: 'Monroe County',           pdfPath: '/permits/notice-of-commencement/monroe-county.pdf', downloadName: 'noc-monroe-county-signed.pdf' },
-  { key: 'key-west',        label: 'Key West',                pdfPath: '/permits/notice-of-commencement/monroe-county.pdf', downloadName: 'noc-key-west-signed.pdf' },
-  { key: 'marathon',        label: 'Marathon',                pdfPath: '/permits/notice-of-commencement/monroe-county.pdf', downloadName: 'noc-marathon-signed.pdf' },
-  { key: 'islamorada',      label: 'Islamorada',              pdfPath: '/permits/notice-of-commencement/monroe-county.pdf', downloadName: 'noc-islamorada-signed.pdf' },
-]
+// NOC rows (one per jurisdiction, tied to its recording county + clerk): src/lib/noc-jurisdictions.ts (task_020).
 
 interface PermitManifest {
   available: Record<string, boolean>
@@ -412,7 +383,7 @@ function PermitFormsSection() {
     : {
         label: `Notice of Commencement — ${nocJurisdiction.label}`,
         pdfPath: nocJurisdiction.pdfPath,
-        portalUrl: 'https://www.miami-dadeclerk.com/official-records',
+        portalUrl: nocJurisdiction.clerkUrl,
         downloadName: nocJurisdiction.downloadName,
       }), [formType, city, nocJurisdiction])
 

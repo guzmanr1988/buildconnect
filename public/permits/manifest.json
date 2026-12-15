@@ -21,6 +21,12 @@
     "city-permit/marathon": true,
     "city-permit/islamorada": true,
     "notice-of-commencement/miami-dade": true,
-    "notice-of-commencement/monroe-county": true
+    "notice-of-commencement/monroe-county": true,
+    "notice-of-commencement/broward": false,
+    "notice-of-commencement/palm-beach": false,
+    "notice-of-commencement/orange": false,
+    "notice-of-commencement/hillsborough": false,
+    "notice-of-commencement/collier": false,
+    "notice-of-commencement/lee": false
   }
 }
