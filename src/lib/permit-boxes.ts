@@ -3,14 +3,19 @@
    kratos aykqi): every signature spot of every stored form, by page, in PDF points (x, y = bottom-left, w, h), tagged by WHO signs.
    Sir's ruling 12-14 22:01Z ("Boxes that says homeowner", kratos sji61): owner = ONLY a box whose label is the owner alone (homeowner /
    owner / property owner / fee simple titleholder / lessee, incl. the owner's own Authorized Officer/Director/Partner/Manager when the
-   owner is a company, and Owner-Builder). contractor = Sir: every box that lets an agent or a contractor sign ('Owner or Owner's
-   Agent', 'Owner or Agent (including contractor)', 'owner or licensed contractor'), applicant, qualifier, permit holder.
+   owner is a company, and Owner-Builder). contractor = Sir: a box for an agent, contractor, applicant, qualifier or permit holder
+   whose label does NOT name the owner.
+   RULE CHANGED task_747 (Sir 12-15 22:38Z "one of the homeowners signatures is not signed", kratos 6dijr/9v3qa): a box whose label
+   names the OWNER and also an agent / contractor / applicant ('Owner or Owner's Agent', 'Owner or Agent (including contractor)',
+   'owner or licensed contractor', 'Applicant/Property Owner', 'Contractor / Owner-Builder', 'Owner/Contractor/Subcontractor') is
+   either (9 boxes), no longer contractor: it takes the contractor's signature when he drew one (12-14 rule kept), else the owner's,
+   so an owner-only sign never leaves it blank. Do not move these back to contractor.
    notary = the notary's box (NEVER stamped), other = someone else (town staff, private provider; never stamped).
    Spots come from the PDF's own signature fields where it has them (field = the field name; a test checks the rect still equals the
    field's widget), else from the drawn signature line / underscores under the printed label (scan: pdf.js text + path ops).
    Keyed by the file's SHA-256: a file whose bytes are not listed here signs NOTHING (no free stamp). */
 
-export type SignRole = 'contractor' | 'owner' | 'notary' | 'other'
+export type SignRole = 'contractor' | 'owner' | 'either' | 'notary' | 'other'
 export interface SigBox { page: number; x: number; y: number; w: number; h: number; role: SignRole; label: string; field?: string; widget?: number }
 export interface FormBoxes { path: string; sha256: string; boxes: SigBox[] }
 
@@ -30,7 +35,7 @@ export const FORM_BOXES: FormBoxes[] = [
     b(1, 343, 291, 139, 20, 'contractor', 'Signature of Qualifier'),
   ] },
   { path: '/permits/city-permit/miami-dade.pdf', sha256: 'b11592a4525a0986f90def29329f79c6a98c7998a030ec9cc95805cb9146b0b9', boxes: [
-    b(1, 31, 161, 264, 11, 'contractor', "Signature of Owner or Owner's Agent", 'Signature22'),
+    b(1, 31, 161, 264, 11, 'either', "Signature of Owner or Owner's Agent", 'Signature22'),
     b(1, 322, 161, 264, 15, 'contractor', 'Signature of Qualifier', 'Signature23'),
     b(1, 128, 73, 168, 11, 'notary', 'Signature of Notary Public (owner)', 'Page 1 Signature of Notary Public Column 1'),
     b(1, 419, 70, 164, 11, 'notary', 'Signature of Notary Public (qualifier)', 'Page 1 Signature of Notary Public_2 Column 2'),
@@ -42,7 +47,7 @@ export const FORM_BOXES: FormBoxes[] = [
     ...DADE_P4,
   ] },
   { path: '/permits/city-permit/doral.pdf', sha256: '9548a251247b5a92963727f507d052bb1d4d5b2afa6112fa7233fbad8bad58af', boxes: [
-    b(1, 32, 164, 264, 12, 'contractor', "Signature of Owner or Owner's Agent", 'Signature of Owner or Owners Agent'),
+    b(1, 32, 164, 264, 12, 'either', "Signature of Owner or Owner's Agent", 'Signature of Owner or Owners Agent'),
     b(1, 323, 163, 264, 12, 'contractor', 'Signature of Qualifier', 'Signature of Qualifier'),
     b(1, 128, 79, 168, 10, 'notary', 'Signature of Notary Public (owner)', 'Signature of Notary Public for Owner'),
     b(1, 419, 71, 168, 11, 'notary', 'Signature of Notary Public (qualifier)', 'Signature of Qualifier Notary'),
@@ -54,19 +59,19 @@ export const FORM_BOXES: FormBoxes[] = [
     ...DADE_P4,
   ] },
   { path: '/permits/city-permit/fort-lauderdale.pdf', sha256: 'de149a7b9150427ac7b726322f4b44ba2d7b63c37f42fdbe32352dfa49b41687', boxes: [
-    b(2, 37, 509, 264, 20, 'contractor', 'Signature of Property Owner or Agent (Including Contractor)'),
+    b(2, 37, 509, 264, 20, 'either', 'Signature of Property Owner or Agent (Including Contractor)'),
     b(2, 328, 509, 264, 20, 'contractor', 'Signature of Contractor'),
     b(2, 50, 316, 250, 21, 'notary', "NOTARY'S SIGNATURE as to Owner or Agent", 'NOTARYS SIGNATURE as to Owner or Agents Signature'),
     b(2, 341, 316, 250, 21, 'notary', "NOTARY'S SIGNATURE as to Qualifier", 'NOTARYS SIGNATURE as to Qualifiers Signature'),
   ] },
   { path: '/permits/city-permit/west-palm-beach.pdf', sha256: '4771d7ac130b2760db3ae1625f58ed97ef9e6c9a4384af9ad5413aaf3e69c390', boxes: [
-    b(1, 18, 273, 259, 17, 'contractor', 'Signature of Owner or Agent (including contractor)', 'owner-signature'),
+    b(1, 18, 273, 259, 17, 'either', 'Signature of Owner or Agent (including contractor)', 'owner-signature'),
     b(1, 296, 273, 259, 17, 'contractor', 'Signature of Contractor', 'contractor-signature'),
     b(1, 18, 136, 243, 18, 'notary', 'Signature of Notary Public (owner)', 'Notary-public-signature-1'),
     b(1, 296, 136, 244, 18, 'notary', 'Signature of Notary Public (contractor)', 'Notary-public-signature-2'),
   ] },
   { path: '/permits/city-permit/cutler-bay.pdf', sha256: 'af765244e8699f120741d0aa3961d31f7c767afd7c500aec8c8e2034775dba78', boxes: [
-    b(3, 59, 675, 236, 18, 'contractor', 'Applicant/Property Owner Signature'),
+    b(3, 59, 675, 236, 18, 'either', 'Applicant/Property Owner Signature'),
     b(3, 311, 675, 235, 18, 'contractor', 'Qualifier Signature'),
     b(3, 112, 66, 240, 18, 'other', 'Permit Issuance Signature (town staff)'),
   ] },
@@ -75,10 +80,10 @@ export const FORM_BOXES: FormBoxes[] = [
     b(2, 317, 204, 252, 20, 'contractor', 'Signature of Contractor/Qualifier'),
   ] },
   { path: '/permits/city-permit/lee-county.pdf', sha256: '2d671ebd445cbf8083a291cc2a70e88df3fe99721fbe503529b532bb8a63a2b5', boxes: [
-    b(1, 138, 67, 266, 18, 'contractor', 'Signature Authorization (owner or licensed contractor)', 'Signature Authorization'),
+    b(1, 138, 67, 266, 18, 'either', 'Signature Authorization (owner or licensed contractor)', 'Signature Authorization'),
   ] },
   { path: '/permits/city-permit/cape-coral.pdf', sha256: '4e02180901a123928410c736b8997b57fb74739abca805b3e11f2bd565ec7398', boxes: [
-    b(4, 465, 446, 110, 29, 'contractor', "Owner or Agent's Signature"),
+    b(4, 465, 446, 110, 29, 'either', "Owner or Agent's Signature"),
     b(4, 437, 413, 138, 29, 'contractor', "Contractor's Signature"),
     b(6, 306, 485, 277, 18, 'contractor', 'Signature of Applicant'),
     b(8, 55, 406, 350, 22, 'owner', "Signature of Owner or Lessee, or Owner's or Lessee's Authorized"),
@@ -97,11 +102,11 @@ export const FORM_BOXES: FormBoxes[] = [
     b(19, 101, 444, 469, 26, 'other', 'Private provider Signature', 'Text 16 Signature'),
   ] },
   { path: '/permits/city-permit/fort-myers.pdf', sha256: 'c9aa0f1856ef3bd13302cf57bb21b6ceed5a20133d7159a6b17292487ec31d13', boxes: [
-    b(1, 221, 174, 337, 11, 'contractor', 'CONTRACTOR / OWNER-BUILDER SIGNATURE', 'SIGNATURE'),
+    b(1, 221, 174, 337, 11, 'either', 'CONTRACTOR / OWNER-BUILDER SIGNATURE', 'SIGNATURE'),
     b(1, 41, 104, 232, 11, 'notary', 'SIGNATURE OF NOTARY', 'SIGNATURE OF NOTARY'),
   ] },
   { path: '/permits/city-permit/marathon.pdf', sha256: 'e0d118d8320b0b0a4222ddbde9b1233c22e0b1765e6d9bf72b337aded8191785', boxes: [
-    b(1, 373, 123, 208, 21, 'contractor', 'Signature (Owner/Contractor/Subcontractor certifies)', 'Signature'),
+    b(1, 373, 123, 208, 21, 'either', 'Signature (Owner/Contractor/Subcontractor certifies)', 'Signature'),
     b(2, 68, 445, 239, 22, 'owner', 'Owner Signature', 'Signature_2'),
     b(2, 347, 445, 235, 22, 'contractor', 'Contractor Signature', 'Signature_3'),
   ] },
@@ -136,4 +141,4 @@ export const boxesFor = (path: string, sha256: string): SigBox[] | null => {
   const f = FORM_BOXES.find((x) => x.path === path)
   return f && f.sha256 === sha256 ? f.boxes : null
 }
-export const stampable = (role: SignRole): role is 'contractor' | 'owner' => role === 'contractor' || role === 'owner'
+export const stampable = (role: SignRole): role is 'contractor' | 'owner' | 'either' => role === 'contractor' || role === 'owner' || role === 'either'

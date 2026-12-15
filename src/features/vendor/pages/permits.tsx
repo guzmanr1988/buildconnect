@@ -258,7 +258,7 @@ function SignatureCaptureDialog({
       if (my !== seq.current) return
       if (!out) { setSigned(null); setError('This form cannot be signed here yet. Use Download Blank.'); return }
       setError(null)
-      setSigned({ file: pdfFile(out.bytes, target.downloadName), c: out.stamps.filter((x) => x.box.role === 'contractor').length, o: out.stamps.filter((x) => x.box.role === 'owner').length })
+      setSigned({ file: pdfFile(out.bytes, target.downloadName), c: out.stamps.filter((x) => x.ink === 'contractor').length, o: out.stamps.filter((x) => x.ink === 'owner').length })
     } catch {
       if (my === seq.current) { setSigned(null); setError('Could not process PDF. Try downloading from the portal.') }
     } finally {

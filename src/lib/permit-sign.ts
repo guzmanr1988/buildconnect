@@ -6,7 +6,8 @@ import { PDFDocument, PDFName, PDFTextField, type PDFImage } from 'pdf-lib'
 import { boxesFor, FORM_BOXES, stampable, type SigBox } from './permit-boxes'
 
 export type Signatures = Partial<Record<'contractor' | 'owner', ArrayBuffer | Uint8Array>>
-export interface Stamp { box: SigBox; x: number; y: number; w: number; h: number }
+/* ink = whose signature went in (an 'either' box takes the contractor's when drawn, else the owner's: task_747) */
+export interface Stamp { box: SigBox; ink: 'contractor' | 'owner'; x: number; y: number; w: number; h: number }
 export const STAMP_PAD = 1
 
 export async function sha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string> {
@@ -34,13 +35,14 @@ export async function signPdf(pdfBytes: ArrayBuffer | Uint8Array, path: string, 
   const drop: { field: string; widget?: number }[] = []
   for (const box of boxes) {
     if (!stampable(box.role)) continue
-    const img = imgs[box.role]
+    const ink = box.role === 'either' ? (imgs.contractor ? 'contractor' : 'owner') : box.role
+    const img = imgs[ink]
     const page = pages[box.page - 1]
     if (!img || !page) continue
     const r = fitInBox(box, img.width, img.height)
     // pdf-lib reads width/height (w/h are ignored and the image is drawn at its full pixel size: render 22:23Z, 300x90 pt on 27 pt boxes)
     page.drawImage(img, { x: r.x, y: r.y, width: r.w, height: r.h })
-    stamps.push({ box, ...r })
+    stamps.push({ box, ink, ...r })
     if (box.field) drop.push({ field: box.field, widget: box.widget })
   }
   if (drop.length) {
@@ -62,9 +64,10 @@ export async function signPdf(pdfBytes: ArrayBuffer | Uint8Array, path: string, 
   return { bytes: await pdfDoc.save({ updateFieldAppearances: false }), stamps }
 }
 
-/* how many boxes each signer fills on a form (null = form not mapped, signs nothing) */
+/* how many boxes each signer can fill on a form (null = form not mapped, signs nothing); an 'either' box counts for both (task_747) */
 export function roleCounts(path: string): { contractor: number; owner: number } | null {
   const f = FORM_BOXES.find((x) => x.path === path)
   if (!f) return null
-  return { contractor: f.boxes.filter((x) => x.role === 'contractor').length, owner: f.boxes.filter((x) => x.role === 'owner').length }
+  const n = (r: 'contractor' | 'owner') => f.boxes.filter((x) => x.role === r || x.role === 'either').length
+  return { contractor: n('contractor'), owner: n('owner') }
 }
