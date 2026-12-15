@@ -343,7 +343,7 @@ function SignatureCaptureDialog({
                     Clear
                   </button>
                 </div>
-                <div className="rounded-lg border border-dashed border-border bg-muted/20 overflow-hidden">
+                <div className="rounded-lg border border-dashed border-border bg-white overflow-hidden" data-test={`permit-pad-${role}`}>
                   <canvas
                     ref={p.canvasRef}
                     className="w-full"
