@@ -77,6 +77,8 @@ t('roles (Sir 22:01Z + task_747): agent/contractor/applicant/qualifier/permit-ho
   const underHead = (b: { y: number; h: number }) => b.y + b.h <= 684.6 && b.y <= 674.8 && b.y + b.h > 674.8
   t('t747 Cutler Bay p3: left box sits on its line (674.8) with its top under the Applicant Signatures heading (684.6)', !!cbL && underHead(cbL))
   t('t747 Cutler Bay p3 NEG: the old left box 675..693 is caught (it reached into the heading)', !underHead({ y: 675, h: 18 }))
+  const cbP3 = FORM_BOXES.find((f) => f.path === '/permits/city-permit/cutler-bay.pdf')?.boxes.filter((x) => x.page === 3 && (x.role === 'either' || x.role === 'contractor')) ?? []
+  t('t747 Cutler Bay p3: both signature boxes (Applicant/Owner + Qualifier) share y and h, so the two signatures come out the same size', cbP3.length === 2 && cbP3[0].y === cbP3[1].y && cbP3[0].h === cbP3[1].h && underHead(cbP3[1]))
 }
 t('roleCounts (task_747: either counted for both): Miami 1+1, West Palm Beach 2+1, Cape Coral 5+12, Miami-Dade + Doral 2+7, NOC Miami-Dade 2+6, unlisted null',
   JSON.stringify(roleCounts('/permits/city-permit/miami.pdf')) === '{"contractor":1,"owner":1}' && JSON.stringify(roleCounts('/permits/city-permit/west-palm-beach.pdf')) === '{"contractor":2,"owner":1}'
