@@ -123,7 +123,7 @@ for (const rel of ['city-permit/miami-dade.pdf', 'city-permit/doral.pdf']) {
 }
 
 const scr = readFileSync(new URL('../../src/features/vendor/pages/permits.tsx', import.meta.url), 'utf8')
-t('page: NOT the old single stamp on page 1 (no fixed x=width-w-50, y=90 draw)', !scr.includes('width - dims.width - 50') && !scr.includes('getPages()[0]') && scr.includes('signPdf(src.slice(0), target.pdfPath, sigs)'))
+t('page: NOT the old single stamp on page 1 (no fixed x=width-w-50, y=90 draw)', !scr.includes('width - dims.width - 50') && !scr.includes('getPages()[0]') && scr.includes('signPdf(s.slice(0), t.pdfPath, sigs)') && scr.includes('const t = target, s = src'))  // task_391: build reads target/src through the const t/s
 t('page: two pads (contractor always, owner only when the form has owner boxes), finger drawing never scrolls', scr.includes("data-test={`permit-canvas-${role}`}") && scr.includes("(n?.owner ?? 0) > 0") && scr.includes("touchAction: 'none'"))
 // Dark mode: the pen is dark ink (same ink the PDF gets), so the pad itself must be white in BOTH themes, or the
 // signer cannot see what they draw on a dark card (live 12-15 v4b dark shots). Pin the wrapper class around the canvas.
