@@ -8,6 +8,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import { signPdf, fitInBox, roleCounts, sha256Hex } from '../../src/lib/permit-sign.ts'
 import { FORM_BOXES } from '../../src/lib/permit-boxes.ts'
+import { makeBuildGate as t391Gate, runBuild as t391Run, stopBuild as t391Stop } from '../../src/lib/sign-build.ts'
 
 let pass = 0, fail = 0
 const t = (name: string, ok: boolean) => { if (ok) pass++; else fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`) }
@@ -132,5 +133,40 @@ t('page: sign pad wrapper is white in both themes (bg-white, no other/dark: bg),
 t('page: pen stays dark ink #111827 (screen ink = PDF ink)', /penColor: '#111827'/.test(scr))
 t('page NEG: the old see-through pad (bg-muted/20) is caught', !padWhite(padClass(scr.replace('bg-white overflow-hidden', 'bg-muted/20 overflow-hidden'))) && padClass(scr.replace('bg-white overflow-hidden', 'bg-muted/20 overflow-hidden')).includes('bg-muted/20'))
 t('page NEG: a dark: override on the pad is caught', !padWhite(padClass(scr.replace('bg-white overflow-hidden', 'bg-white dark:bg-slate-900 overflow-hidden'))))
+// task_391 (same tests as build-leads web/tests/run.mts): a build still running when the dialog closes (a) or the pads are cleared (b) must not land late
+{
+  type Log = string[]
+  const ui = (log: Log) => ({ busy: (on: boolean) => log.push(on ? 'busy' : 'idle'), done: (r: string) => log.push('done:' + r), fail: () => log.push('fail'), none: () => log.push('none') })
+  const later = () => { let go!: (v: string) => void, no!: (e: Error) => void; const p = new Promise<string>((a, b) => { go = a; no = b }); return { p, go, no } }
+  {
+    const g = t391Gate(), log: Log = [], d = later(), run = t391Run(g, () => d.p, ui(log)); d.go('A'); await run
+    t('t391: a lone build lands its file and goes idle', log.join() === 'busy,done:A,idle')
+  }
+  {
+    const g = t391Gate(), log: Log = [], a = later(), b = later(), ra = t391Run(g, () => a.p, ui(log)), rb = t391Run(g, () => b.p, ui(log))
+    b.go('B'); await rb; a.go('A'); await ra
+    t('t391: newer build wins, older lands nothing (no done:A, no extra idle)', log.join() === 'busy,busy,done:B,idle')
+  }
+  {
+    const g = t391Gate(), log: Log = [], a = later(), ra = t391Run(g, () => a.p, ui(log))
+    t391Stop(g, { busy: (on) => log.push(on ? 'busy' : 'idle') }); a.go('PREV-FORM'); await ra
+    t('t391 (a): close drops the running build: no done with the previous form, idle once', log.join() === 'busy,idle')
+    const b = later(), rb = t391Run(g, () => b.p, ui(log)); b.go('NEXT-FORM'); await rb
+    t('t391 (a): the next open still builds normally after a close', log.slice(2).join() === 'busy,done:NEXT-FORM,idle')
+  }
+  {
+    const g = t391Gate(), log: Log = [], a = later(), ra = t391Run(g, () => a.p, ui(log))
+    t391Stop(g, { busy: (on) => log.push(on ? 'busy' : 'idle') }); a.no(new Error('x')); await ra
+    t('t391 (a): a failed build after close shows nothing', log.join() === 'busy,idle')
+  }
+  {
+    const g = t391Gate(), log: Log = [], a = later(), ra = t391Run(g, () => a.p, ui(log))
+    await t391Run(g, null, ui(log)); a.go('OLD-INK'); await ra
+    t('t391 (b): empty pads drop the running build: idle + no file, the old ink never lands', log.join() === 'busy,idle,none')
+  }
+  const src391 = readFileSync(new URL('../../src/features/vendor/pages/permits.tsx', import.meta.url), 'utf8')
+  t('t391: the dialog uses the gate on close and builds through runBuild (no bare seq counter left)',
+    src391.includes('useEffect(() => { if (!open) { stopBuild(seq.current, { busy: setProcessing });') && src391.includes('return runBuild(seq.current, work, {') && !/seq\.current\s*(\+\+|===|!==)|\+\+seq\.current/.test(src391))
+}
 console.log(`permit-sign: ${pass} pass, ${fail} fail`)
 if (fail) process.exit(1)

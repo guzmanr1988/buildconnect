@@ -44,6 +44,7 @@ import {
 import { matchesSearch } from '@/lib/search-match'
 import { pdfFile, saveNow, saveRoute, saveEnv } from '@/lib/save-pdf'
 import { signPdf, roleCounts, type Signatures } from '@/lib/permit-sign'
+import { makeBuildGate, runBuild, stopBuild } from '@/lib/sign-build'
 import { NOC_JURISDICTIONS } from '@/lib/noc-jurisdictions'
 
 // ─── Animation ───────────────────────────────────────────────────────────────
@@ -235,35 +236,37 @@ function SignatureCaptureDialog({
   const src = usePdfBytes(open && target ? target.pdfPath : null)
   const buildRef = useRef<() => void>(() => {})
   const con = usePad(open, () => buildRef.current()), own = usePad(open, () => buildRef.current())
-  const seq = useRef(0)
+  const seq = useRef(makeBuildGate())
   const n = target ? roleCounts(target.pdfPath) : null
   /* task_649 (Sir 12-15 14:30Z): View Signed Form = the same signed file as Download, shown in our own viewer (#624) without saving */
   const [viewing, setViewing] = useState<File | null>(null)
-  useEffect(() => { if (!open) { setSigned(null); setError(null); setViewing(null) } }, [open])
+  /* task_391: closing drops any build still running, so it cannot land late on the next form */
+  useEffect(() => { if (!open) { stopBuild(seq.current, { busy: setProcessing }); setSigned(null); setError(null); setViewing(null) } }, [open])
 
   /* task_188 part 2 (Sir 21:50Z): each signature goes into every box for that signer on every page, not one stamp on page 1 */
-  const build = async () => {
+  const build = () => {
     const pads = { contractor: con, owner: own }
     const drawn = (['contractor', 'owner'] as const).filter((r) => pads[r].padRef.current && !pads[r].padRef.current.isEmpty())
-    if (!target || !src || drawn.length === 0) { setSigned(null); return }
-    const my = ++seq.current
-    setProcessing(true)
-    try {
+    const t = target, s = src
+    /* task_391: nothing to build (e.g. Clear emptied the pads) drops a running build too, so it cannot land with the cleared ink */
+    const work = t && s && drawn.length > 0 ? async () => {
       const sigs: Signatures = {}
       for (const r of drawn) {
         const url = inkPng(pads[r].canvasRef.current as HTMLCanvasElement)
         if (url) sigs[r] = await fetch(url).then((x) => x.arrayBuffer())
       }
-      const out = await signPdf(src.slice(0), target.pdfPath, sigs)
-      if (my !== seq.current) return
-      if (!out) { setSigned(null); setError('This form cannot be signed here yet. Use Download Blank.'); return }
-      setError(null)
-      setSigned({ file: pdfFile(out.bytes, target.downloadName), c: out.stamps.filter((x) => x.ink === 'contractor').length, o: out.stamps.filter((x) => x.ink === 'owner').length })
-    } catch {
-      if (my === seq.current) { setSigned(null); setError('Could not process PDF. Try downloading from the portal.') }
-    } finally {
-      if (my === seq.current) setProcessing(false)
-    }
+      return { out: await signPdf(s.slice(0), t.pdfPath, sigs), name: t.downloadName }
+    } : null
+    return runBuild(seq.current, work, {
+      busy: setProcessing,
+      done: ({ out, name }) => {
+        if (!out) { setSigned(null); setError('This form cannot be signed here yet. Use Download Blank.'); return }
+        setError(null)
+        setSigned({ file: pdfFile(out.bytes, name), c: out.stamps.filter((x) => x.ink === 'contractor').length, o: out.stamps.filter((x) => x.ink === 'owner').length })
+      },
+      fail: () => { setSigned(null); setError('Could not process PDF. Try downloading from the portal.') },
+      none: () => setSigned(null),
+    })
   }
   buildRef.current = () => { void build() }
   /* the stored PDF may land after the first stroke: build then */
