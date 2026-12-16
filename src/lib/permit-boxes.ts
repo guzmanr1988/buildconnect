@@ -71,7 +71,10 @@ export const FORM_BOXES: FormBoxes[] = [
     b(1, 296, 136, 244, 18, 'notary', 'Signature of Notary Public (contractor)', 'Notary-public-signature-2'),
   ] },
   { path: '/permits/city-permit/cutler-bay.pdf', sha256: 'af765244e8699f120741d0aa3961d31f7c767afd7c500aec8c8e2034775dba78', boxes: [
-    b(3, 59, 675, 236, 18, 'either', 'Applicant/Property Owner Signature'),
+    /* task_747 (kratos 032it, Sir pics 12-16 03:25Z): the left box was 675..693 and its ink rode up into the 'Applicant Signatures'
+       heading (pdf.js: heading baseline 687.6, size 12, so its letters reach ~684.6; the underscore line baseline is 674.8). It now
+       sits ON the line and stays under the heading: 673..684. The right (Qualifier) box has no heading above it and is unchanged. */
+    b(3, 59, 673, 236, 11, 'either', 'Applicant/Property Owner Signature'),
     b(3, 311, 675, 235, 18, 'contractor', 'Qualifier Signature'),
     b(3, 112, 66, 240, 18, 'other', 'Permit Issuance Signature (town staff)'),
   ] },

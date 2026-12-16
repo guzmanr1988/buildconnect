@@ -66,10 +66,17 @@ const SIR_LABEL = /agent|contractor|applicant|qualifier|permit holder/i
 t('roles (Sir 22:01Z + task_747): agent/contractor/applicant/qualifier/permit-holder labels = contractor, or either when they also name the owner; owner only on owner-alone labels; notary labels = notary',
   FORM_BOXES.every((f) => f.boxes.every((x) => (x.role === 'notary' || x.role === 'other') ? !/notary/i.test(x.label) || x.role === 'notary' : SIR_LABEL.test(x.label) ? x.role === (/owner/i.test(x.label) ? 'either' : 'contractor') : x.role === 'owner')))
 {
-  const EITHER = ['city-permit/miami-dade p1 31,161', 'city-permit/doral p1 32,164', 'city-permit/fort-lauderdale p2 37,509', 'city-permit/west-palm-beach p1 18,273', 'city-permit/cutler-bay p3 59,675', 'city-permit/lee-county p1 138,67', 'city-permit/cape-coral p4 465,446', 'city-permit/fort-myers p1 221,174', 'city-permit/marathon p1 373,123']
+  const EITHER = ['city-permit/miami-dade p1 31,161', 'city-permit/doral p1 32,164', 'city-permit/fort-lauderdale p2 37,509', 'city-permit/west-palm-beach p1 18,273', 'city-permit/cutler-bay p3 59,673', 'city-permit/lee-county p1 138,67', 'city-permit/cape-coral p4 465,446', 'city-permit/fort-myers p1 221,174', 'city-permit/marathon p1 373,123']
   const got = FORM_BOXES.flatMap((f) => f.boxes.filter((x) => x.role === 'either').map((x) => `${f.path.replace('/permits/', '').replace('.pdf', '')} p${x.page} ${x.x},${x.y}`))
   t('t747: either = exactly the 9 owner-or-agent boxes (Doral, Miami-Dade, Ft Lauderdale, WPB, Cutler Bay, Lee, Cape Coral p4, Ft Myers, Marathon p1)', got.length === 9 && EITHER.every((k) => got.includes(k)))
   t('t747 NEG: no contractor-only box names the owner', FORM_BOXES.every((f) => f.boxes.every((x) => x.role !== 'contractor' || !/owner/i.test(x.label))))
+  /* kratos 032it 12-16: Cutler Bay p3 left ink sat on the 'Applicant Signatures' heading. pdf.js on cutler-bay.pdf af765244: heading
+     baseline 687.6 size 12 (letters reach ~684.6), signature underscore baseline 674.8. The box must sit on the line, top under the heading.
+     (textRects above mis-reads this file's Td operands, so the measured numbers are pinned here instead.) */
+  const cbL = FORM_BOXES.find((f) => f.path === '/permits/city-permit/cutler-bay.pdf')?.boxes.find((x) => x.page === 3 && x.role === 'either')
+  const underHead = (b: { y: number; h: number }) => b.y + b.h <= 684.6 && b.y <= 674.8 && b.y + b.h > 674.8
+  t('t747 Cutler Bay p3: left box sits on its line (674.8) with its top under the Applicant Signatures heading (684.6)', !!cbL && underHead(cbL))
+  t('t747 Cutler Bay p3 NEG: the old left box 675..693 is caught (it reached into the heading)', !underHead({ y: 675, h: 18 }))
 }
 t('roleCounts (task_747: either counted for both): Miami 1+1, West Palm Beach 2+1, Cape Coral 5+12, Miami-Dade + Doral 2+7, NOC Miami-Dade 2+6, unlisted null',
   JSON.stringify(roleCounts('/permits/city-permit/miami.pdf')) === '{"contractor":1,"owner":1}' && JSON.stringify(roleCounts('/permits/city-permit/west-palm-beach.pdf')) === '{"contractor":2,"owner":1}'
